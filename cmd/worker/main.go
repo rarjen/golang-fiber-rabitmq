@@ -55,8 +55,16 @@ func RunContactConsumer(logger *logrus.Logger, viperConfig *viper.Viper, ctx con
 }
 
 func RunUserConsumer(logger *logrus.Logger, viperConfig *viper.Viper, ctx context.Context) {
-	logger.Info("setup user consumer")
-	userConsumerGroup := config.NewKafkaConsumerGroup(viperConfig, logger)
-	userHandler := messaging.NewUserConsumer(logger)
-	messaging.ConsumeTopic(ctx, userConsumerGroup, "users", logger, userHandler.Consume)
+	logger.Info("setup user consumer for RabbitMQ")
+	rabbitConn := config.NewRabbitMQConnection(viperConfig, logger)
+	rabbitCh := config.NewRabbitMQChannel(rabbitConn, logger)
+	
+	go func() {
+		<-ctx.Done()
+		rabbitCh.Close()
+		rabbitConn.Close()
+	}()
+
+	userConsumer := messaging.NewUserConsumer(rabbitCh, logger)
+	userConsumer.Listen(ctx)
 }
