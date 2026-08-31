@@ -1,42 +1,44 @@
 package messaging
 
 import (
+	"context"
 	"encoding/json"
 	"golang-clean-architecture/internal/model"
 
-	"github.com/IBM/sarama"
+	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/sirupsen/logrus"
 )
 
 type Producer[T model.Event] struct {
-	Producer sarama.SyncProducer
-	Topic    string
-	Log      *logrus.Logger
-}
-
-func (p *Producer[T]) GetTopic() *string {
-	return &p.Topic
+	Channel *amqp.Channel
+	Route   string
+	Log     *logrus.Logger
 }
 
 func (p *Producer[T]) Send(event T) error {
-	value, err := json.Marshal(event)
+	payload, err := json.Marshal(event)
 	if err != nil {
-		p.Log.WithError(err).Error("failed to marshal event")
+		p.Log.WithError(err).Error("Failed to marshal payload")
 		return err
 	}
 
-	message := &sarama.ProducerMessage{
-		Topic: p.Topic,
-		Key:   sarama.StringEncoder(event.GetId()),
-		Value: sarama.ByteEncoder(value),
-	}
-
-	partition, offset, err := p.Producer.SendMessage(message)
+	err = p.Channel.PublishWithContext(
+		context.Background(),
+		"",      // exchange
+		p.Route, // routing key / queue name
+		false,
+		false,
+		amqp.Publishing{
+			DeliveryMode: amqp.Persistent,
+			ContentType:  "application/json",
+			Body:         payload,
+		},
+	)
 	if err != nil {
-		p.Log.WithError(err).Error("failed to produce message")
+		p.Log.WithError(err).Error("Failed to publish message to RabbitMQ")
 		return err
 	}
 
-	p.Log.Debugf("Message sent to topic %s, partition %d, offset %d", p.Topic, partition, offset)
+	p.Log.Infof("Published event to RabbitMQ: %s", p.Route)
 	return nil
 }

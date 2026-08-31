@@ -2,66 +2,45 @@ package messaging
 
 import (
 	"context"
-	"encoding/json"
+	"golang-clean-architecture/internal/model"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/sirupsen/logrus"
 )
 
 type UserConsumer struct {
-	Channel *amqp.Channel
-	Log     *logrus.Logger
+	Consumer[*model.UserEvent]
 }
 
 func NewUserConsumer(ch *amqp.Channel, log *logrus.Logger) *UserConsumer {
 	return &UserConsumer{
-		Channel: ch,
-		Log:     log,
+		Consumer: Consumer[*model.UserEvent]{
+			Channel: ch,
+			Queue:   "users",
+			Log:     log,
+		},
 	}
 }
 
-func (c *UserConsumer) Listen(ctx context.Context) {
-	msgs, err := c.Channel.ConsumeWithContext(
-		ctx,
-		"user_otp", // nama queue
-		"",
-		false, // auto ack = false
-		false,
-		false,
-		false,
-		nil,
-	)
-	if err != nil {
-		c.Log.Fatalf("Failed to register consumer: %v", err)
-	}
-
-	c.Log.Info("UserConsumer is listening on queue: user_otp")
-
-	for {
-		select {
-		case <-ctx.Done():
-			c.Log.Info("UserConsumer stopped")
-			return
-		case msg, ok := <-msgs:
-			if !ok {
-				return
-			}
-
-			var payload struct {
-				Email string `json:"email"`
-				OTP   string `json:"otp"`
-			}
-
-			if err := json.Unmarshal(msg.Body, &payload); err != nil {
-				c.Log.WithError(err).Error("Failed to parse message")
-				_ = msg.Nack(false, false)
-				continue
-			}
-
-			// Proses pengiriman email Gmail / Third-party di sini
-			c.Log.Infof("Sending OTP %s to %s via Gmail...", payload.OTP, payload.Email)
-
-			_ = msg.Ack(false)
-		}
-	}
+// HandleEvent berisi logika pemrosesan event
+func (u *UserConsumer) HandleEvent(event *model.UserEvent) error {
+	u.Log.Infof("Processing User Event: %+v", event)
+	return nil
 }
+
+func (u *UserConsumer) Start(ctx context.Context) {
+	u.Listen(ctx, u.HandleEvent)
+}
+
+// HandleProcessOTP menangani eksekusi pengiriman OTP
+// func (u *UserConsumer) HandleProcessOTP(event *model.UserEvent) error {
+// 	u.Log.Infof("Processing User Event -> ID: %s, Action: %s", event.GetId(), event.GetAction())
+
+// 	// Masukkan logika kirim OTP / Email / logic lainnya di sini
+// 	return nil
+// }
+
+// // Start menjalankan listener dengan handler yang ditentukan
+// func (u *UserConsumer) Start(ctx context.Context) {
+// 	u.Listen(ctx, u.HandleProcessOTP)
+// }

@@ -27,6 +27,7 @@ func init() {
 	app = config.NewFiber(viperConfig)
 	db = config.NewDatabase(viperConfig, log)
 	producer := config.NewKafkaProducer(viperConfig, log)
+	rabitMQConn := config.NewRabbitMQConnection(viperConfig, log)
 
 	config.Bootstrap(&config.BootstrapConfig{
 		DB:       db,
@@ -35,5 +36,6 @@ func init() {
 		Validate: validate,
 		Config:   viperConfig,
 		Producer: producer,
+		RabbitCh: config.NewRabbitMQChannel(rabitMQConn, log),
 	})
 }

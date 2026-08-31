@@ -2,75 +2,76 @@ package messaging
 
 import (
 	"context"
+	"encoding/json"
+	"golang-clean-architecture/internal/model"
 
-	"github.com/IBM/sarama"
+	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/sirupsen/logrus"
 )
 
-type ConsumerHandler func(message *sarama.ConsumerMessage) error
+type ConsumerHandler[T model.Event] func(event T) error
 
-type ConsumerGroupHandler struct {
-	Handler ConsumerHandler
+type Consumer[T model.Event] struct {
+	Channel *amqp.Channel
+	Queue   string
 	Log     *logrus.Logger
 }
 
-func (h *ConsumerGroupHandler) Setup(sarama.ConsumerGroupSession) error {
-	return nil
-}
+func (c *Consumer[T]) Listen(ctx context.Context, handler ConsumerHandler[T]) {
+	// 1. Declare Queue secara otomatis agar tidak error 404
+	q, err := c.Channel.QueueDeclare(
+		c.Queue,
+		true,  // durable
+		false, // auto-delete
+		false, // exclusive
+		false, // no-wait
+		nil,   // arguments
+	)
+	if err != nil {
+		c.Log.Fatalf("Failed to declare queue '%s': %v", c.Queue, err)
+	}
 
-func (h *ConsumerGroupHandler) Cleanup(sarama.ConsumerGroupSession) error {
-	return nil
-}
+	// 2. Register Consumer
+	msgs, err := c.Channel.ConsumeWithContext(
+		ctx,
+		q.Name,
+		"",
+		false, // auto-ack = false (manual ack untuk reliability)
+		false,
+		false,
+		false,
+		nil,
+	)
+	if err != nil {
+		c.Log.Fatalf("Failed to register consumer for queue '%s': %v", c.Queue, err)
+	}
 
-func (h *ConsumerGroupHandler) ConsumeClaim(session sarama.ConsumerGroupSession, claim sarama.ConsumerGroupClaim) error {
+	c.Log.Infof("Consumer is listening on queue: %s", c.Queue)
+
 	for {
 		select {
-		case message := <-claim.Messages():
-			if message == nil {
-				return nil
-			}
-
-			err := h.Handler(message)
-			if err != nil {
-				h.Log.WithError(err).Error("Failed to process message")
-			} else {
-				session.MarkMessage(message, "")
-			}
-
-		case <-session.Context().Done():
-			return nil
-		}
-	}
-}
-
-func ConsumeTopic(ctx context.Context, consumerGroup sarama.ConsumerGroup, topic string, log *logrus.Logger, handler ConsumerHandler) {
-	consumerHandler := &ConsumerGroupHandler{
-		Handler: handler,
-		Log:     log,
-	}
-
-	go func() {
-		for {
-			if err := consumerGroup.Consume(ctx, []string{topic}, consumerHandler); err != nil {
-				log.WithError(err).Error("Error from consumer")
-			}
-
-			if ctx.Err() != nil {
-				log.Info("Context cancelled, stopping consumer")
+		case <-ctx.Done():
+			c.Log.Infof("Consumer for queue '%s' stopped", c.Queue)
+			return
+		case msg, ok := <-msgs:
+			if !ok {
 				return
 			}
-		}
-	}()
 
-	go func() {
-		for err := range consumerGroup.Errors() {
-			log.WithError(err).Error("Consumer group error")
-		}
-	}()
+			var event T
+			if err := json.Unmarshal(msg.Body, &event); err != nil {
+				c.Log.WithError(err).Error("Failed to unmarshal message payload")
+				_ = msg.Nack(false, false) // buang pesan jika format data corrupt
+				continue
+			}
 
-	<-ctx.Done()
-	log.Infof("Closing consumer group for topic: %s", topic)
-	if err := consumerGroup.Close(); err != nil {
-		log.WithError(err).Error("Error closing consumer group")
+			// Eksekusi logic handler
+			if err := handler(event); err != nil {
+				c.Log.WithError(err).Error("Failed to process event")
+				_ = msg.Nack(false, true) // requeue pesan jika terjadi error proses
+			} else {
+				_ = msg.Ack(false)
+			}
+		}
 	}
 }

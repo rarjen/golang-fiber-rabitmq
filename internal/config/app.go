@@ -1,14 +1,12 @@
 package config
 
 import (
-	"context"
 	"golang-clean-architecture/internal/delivery/http"
 	"golang-clean-architecture/internal/delivery/http/middleware"
 	"golang-clean-architecture/internal/delivery/http/route"
 	"golang-clean-architecture/internal/repository"
 	"golang-clean-architecture/internal/usecase"
 
-	deliveryMessaging "golang-clean-architecture/internal/delivery/messaging"
 	gatewayMessaging "golang-clean-architecture/internal/gateway/messaging"
 
 	"github.com/IBM/sarama"
@@ -65,8 +63,12 @@ func Bootstrap(config *BootstrapConfig) {
 	routeConfig.Setup()
 
 	// 5. Setup & Run RabbitMQ Consumers (Background Workers)
-	if config.RabbitCh != nil {
-		userConsumer := deliveryMessaging.NewUserConsumer(config.RabbitCh, config.Log)
-		go userConsumer.Listen(context.Background())
-	}
+	// if config.RabbitCh != nil {
+	// 	userConsumer := deliveryMessaging.NewUserConsumer(config.RabbitCh, config.Log)
+	// 	go userConsumer.Listen(context.Background(), func(event *model.UserEvent) error {
+	// 		config.Log.Infof("Processing event from Bootstrap: %+v", event)
+	// 		// Logika worker
+	// 		return nil
+	// 	})
+	// }
 }

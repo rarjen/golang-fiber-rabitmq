@@ -88,7 +88,7 @@ func (c *UserUseCase) Create(ctx context.Context, request *model.RegisterUserReq
 	}
 
 	user := &entity.User{
-		ID:       request.ID,
+		ID:       uuid.New().String(),
 		Password: string(password),
 		Name:     request.Name,
 	}
@@ -103,16 +103,16 @@ func (c *UserUseCase) Create(ctx context.Context, request *model.RegisterUserReq
 		return nil, fiber.ErrInternalServerError
 	}
 
-	// if c.UserProducer != nil {
-	// 	event := converter.UserToEvent(user)
-	// 	c.Log.Info("Publishing user created event")
-	// 	if err = c.UserProducer.Send(event); err != nil {
-	// 		c.Log.Warnf("Failed publish user created event : %+v", err)
-	// 		return nil, fiber.ErrInternalServerError
-	// 	}
-	// } else {
-	// 	c.Log.Info("Kafka producer is disabled, skipping user created event")
-	// }
+	if c.UserProducer != nil {
+		event := converter.UserToEvent(user)
+		c.Log.Info("Publishing user created event")
+		if err = c.UserProducer.Send(event); err != nil {
+			c.Log.Warnf("Failed publish user created event : %+v", err)
+			return nil, fiber.ErrInternalServerError
+		}
+	} else {
+		c.Log.Info("RabbitMQ user producer is disabled, skipping user created event")
+	}
 
 	return converter.UserToResponse(user), nil
 }

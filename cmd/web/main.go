@@ -13,6 +13,13 @@ func main() {
 	app := config.NewFiber(viperConfig)
 	producer := config.NewKafkaProducer(viperConfig, log)
 
+	// Inisialisasi RabbitMQ Connection & Channel
+	rabbitConn := config.NewRabbitMQConnection(viperConfig, log)
+	defer rabbitConn.Close()
+
+	rabbitCh := config.NewRabbitMQChannel(rabbitConn, log)
+	defer rabbitCh.Close()
+
 	config.Bootstrap(&config.BootstrapConfig{
 		DB:       db,
 		App:      app,
@@ -20,6 +27,7 @@ func main() {
 		Validate: validate,
 		Config:   viperConfig,
 		Producer: producer,
+		RabbitCh: rabbitCh,
 	})
 
 	webPort := viperConfig.GetInt("web.port")
